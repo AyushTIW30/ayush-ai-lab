@@ -9,7 +9,7 @@ const certs = [
 ];
 
 const highlights = [
-  "B.Tech Information Technology graduate from RGPV — 2026, CGPA 7.68",
+  "B.Tech Information Technology, RGPV, Batch of 2026, CGPA 8.02",
   "Built practical AI/backend projects using Python, FastAPI, Django, Streamlit, SQL, and Gemini API",
   "Hands-on with RAG pipelines, LLM integrations, prompt engineering, n8n automation, and API workflows",
   "Built AI Data Analytics App — NL → Pandas → Plotly charts, live on Streamlit Cloud",

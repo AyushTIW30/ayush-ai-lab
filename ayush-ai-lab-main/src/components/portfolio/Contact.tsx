@@ -3,7 +3,7 @@ import { useState } from "react";
 import { SectionHeader } from "./SectionHeader";
 import { Mail, Send, Link as LinkIcon, Code2 } from "lucide-react";
 
-const AYUSH_EMAIL = "ayushtiwariatcoon@gmail.com";
+const AYUSH_EMAIL = "tiwari.ayush.tech@gmail.com";
 
 export function Contact() {
   const [name, setName] = useState("");

@@ -16,7 +16,7 @@ export function AskAyush() {
   const [messages, setMessages] = useState<Msg[]>([
     {
       role: "ai",
-      text: "I'm Ayush AI. Ask me about Ayush's skills, projects, education, contact details, or why he is a strong fresher candidate for AI/backend roles.",
+      text: "I'm Ayush AI. Ask me about Ayush's skills, projects, education, contact details, or why he is a strong candidate for AI/backend roles.",
     },
   ]);
   const [input, setInput] = useState("");
@@ -49,7 +49,7 @@ export function AskAyush() {
         ...m,
         {
           role: "ai",
-          text: "I could not reach Ayush AI right now. Please check that GEMINI_API_KEY is configured on the server, or contact Ayush directly at ayushtiwariatcoon@gmail.com.",
+          text: "I could not reach Ayush AI right now. Please check that GEMINI_API_KEY is configured on the server, or contact Ayush directly at tiwari.ayush.tech@gmail.com.",
         },
       ]);
     } finally {

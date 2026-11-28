@@ -31,7 +31,7 @@ export const Route = createFileRoute("/")({
           name: "Ayush Tiwari",
           jobTitle: "AI + Backend Developer",
           url: "/",
-          email: "mailto:ayushtiwariatcoon@gmail.com",
+          email: "mailto:tiwari.ayush.tech@gmail.com",
           alumniOf: { "@type": "CollegeOrUniversity", name: "RGPV" },
           sameAs: ["https://github.com/AyushTIW30", "https://linkedin.com/in/ayush-tiwari-2301222ba"],
           knowsAbout: ["Python", "FastAPI", "Django", "Node.js", "RAG", "Gemini API", "SQL", "Backend Engineering", "n8n"],
