@@ -1,1 +1,0 @@
-Replace this placeholder by adding your real resume as: public/resume.pdf
