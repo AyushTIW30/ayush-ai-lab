@@ -9,29 +9,127 @@ type ServerEntry = {
 };
 
 type RuntimeEnv = {
-  GEMINI_API_KEY?: string;
   GROQ_API_KEY?: string;
-  GEMINI_MODEL?: string;
 };
 
 let serverEntryPromise: Promise<ServerEntry> | undefined;
 
+const CONTACT_EMAIL = "tiwari.ayush.tech@gmail.com";
+const CONTACT_FALLBACK_MESSAGE = `Please contact Ayush for more details at ${CONTACT_EMAIL}`;
+
 const AYUSH_KNOWLEDGE_BASE = `
+BASIC INFO
 Name: Ayush Tiwari
-Email: ayushtiwariatcoon@gmail.com
+Location: Jabalpur, Madhya Pradesh, India (open to remote roles)
+Email: ${CONTACT_EMAIL}
+Phone: +91 8305117567
 GitHub: https://github.com/AyushTIW30
 LinkedIn: https://linkedin.com/in/ayush-tiwari-2301222ba
-Education: B.Tech in Information Technology, RGPV, 2026 graduate, CGPA 8.01.
-Positioning: AI + Backend Developer / Python Developer / fresher with practical AI and backend projects.
-Core skills: Python, FastAPI, Django, Node.js, React basics, SQL, MySQL, SQLite, PostgreSQL basics, Pandas, NumPy, Scikit-learn, Streamlit, Git, GitHub, Postman, n8n, RAG pipelines, LLM integrations, Gemini API.
-Projects:
-1. AI Data Analytics App: Streamlit app where users upload CSV data and ask questions in natural language. Uses Python, Pandas, LLM-assisted analysis, and charts.
-2. Autonomous AI Communication System: AI agents for email, Telegram, and web chat using Python, n8n, LLMs, memory, and automation workflows.
-3. Loan Approval Prediction: ML classification project using Python, Pandas, NumPy, Scikit-learn, and Streamlit.
-4. Django portfolio and web projects: Django views/templates/admin/contact DB, FastAPI/API practice, frontend basics, deployment experience.
-Strengths: practical project builder, strong Python foundation, backend API mindset, AI/RAG/automation interest, fast learner, comfortable with GitHub/Postman/deployment workflows.
-Tone: concise, honest, confident, recruiter-friendly. Do not claim enterprise-level senior experience or unverifiable achievements.
+LeetCode: AyushTIW30
+Portfolio: https://ayush-ai-lab.vercel.app/
+
+POSITIONING
+AI + Backend Developer / Python Developer. Final-year engineering student with hands-on professional experience building AI, RAG and backend systems. Looking for AI Engineer (fresher), Backend Developer, Python Developer, FastAPI Developer, AI Automation Engineer and Data Analyst roles.
+
+EDUCATION
+B.Tech in Information Technology, Baderia Global Institute of Engineering and Management (RGPV-affiliated), graduating 2026. CGPA: 8.02.
+
+EXPERIENCE
+Software Engineer at Tunica Tech (Remote), since March 2026. Works on the seekrs.ai product, an AI-powered search platform. Work includes:
+- Building and improving RAG pipelines using Haystack, FastAPI, ChromaDB and Redis caching.
+- Designing a structure-aware chunking strategy that preserves tables, headings and lists for better retrieval quality.
+- Migrating LLM integrations to LiteLLM for multi-provider routing (Gemini, Groq, OpenRouter, NVIDIA NIM, xAI).
+- Backend development in Strapi (Node.js) including analytics endpoints and custom TOTP-based two-factor authentication for the admin panel.
+- Rebuilding the web and PDF scraping pipeline (Python, trafilatura, Docling), with error tracking and email reports.
+- Security hardening: SSRF protection, file validation and antivirus scanning for uploads.
+- Voice/audio query integration for a chat widget on a FastAPI backend.
+(Client names and internal business details are confidential.)
+
+CORE SKILLS
+Languages: Python, JavaScript, TypeScript, SQL; Java and C/C++ basics.
+Backend: FastAPI, Django, Node.js, Strapi, NestJS, Fastify, REST API design, JWT/auth, SQLAlchemy, Prisma, BullMQ.
+Frontend: React, Vite, Tailwind CSS, Bootstrap, HTML/CSS.
+AI: RAG pipelines, Haystack, LLM integrations (Gemini, Groq, Claude), LiteLLM, AI agents, prompt engineering, vector databases (ChromaDB).
+Automation: n8n workflows.
+Data/ML: Pandas, NumPy, Scikit-learn, Matplotlib, Seaborn, Plotly, Power BI, Advanced Excel.
+Databases: PostgreSQL (incl. Neon), MySQL, SQLite.
+Tools/Deploy: Git, GitHub, Postman, Docker basics, Streamlit, Vercel, Render, Railway.
+
+PROJECTS
+1. AI Interview Simulator: full-stack mock interview platform with adaptive questions, voice-based answers and resume evaluation. Live: https://ai-interview-practice-indol.vercel.app/
+2. Multimodal Damage Claim Verification: pipeline using Claude's vision API, tested on 44 cases. Includes prompt injection detection, cross-image identity mismatch flagging and a full evaluation report.
+3. AI Data Analytics App: Streamlit app where users upload CSV data and ask questions in natural language; uses Pandas, Plotly and LLM-assisted analysis. Live: https://ai-data-analytics-app.streamlit.app/
+4. Loan Approval Prediction: ML classification project with Scikit-learn and a Streamlit UI. Live: https://loan-approval-prediction-ml-app.streamlit.app/
+5. AI Personal Portfolio Platform: Django-based portfolio site with an embedded Gemini/LLM-powered assistant (AskAyush). Live: https://ayush-ai-lab.vercel.app/
+6. Autonomous AI Communication System: AI agents for email, Telegram and web chat using Python, n8n, LLMs and memory.
+
+CERTIFICATIONS
+IBM Prompt Engineering, Microsoft Copilot, SQL Certification.
+
+STRENGTHS
+Practical project builder, strong Python and backend API foundation, real experience with production RAG and LLM systems, quick learner, comfortable with Git, Postman and deployment workflows.
+
+TONE RULES
+Be concise, honest, confident and recruiter-friendly. Do not claim senior or enterprise-level experience, and do not invent metrics, salaries or achievements. If something is not in this knowledge base, say you don't have that detail and suggest contacting Ayush at ${CONTACT_EMAIL}.
 `;
+
+// ---------------------------------------------------------------------------
+// Rate limiting (in-memory, per IP, sliding window)
+// Note: on serverless platforms (Vercel) memory is per-instance, so this is
+// best-effort protection, not a hard global limit.
+// ---------------------------------------------------------------------------
+const RATE_LIMIT_PER_MINUTE = 8;
+const RATE_LIMIT_PER_HOUR = 40;
+const MINUTE_MS = 60 * 1000;
+const HOUR_MS = 60 * MINUTE_MS;
+const MAX_TRACKED_IPS = 5000;
+
+const requestLog = new Map<string, number[]>();
+
+function getClientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) return forwarded.split(",")[0].trim();
+  return (
+    request.headers.get("x-real-ip") ||
+    request.headers.get("cf-connecting-ip") ||
+    "unknown"
+  );
+}
+
+function checkRateLimit(ip: string): { allowed: boolean; retryAfterSeconds: number } {
+  const now = Date.now();
+
+  // Keep memory bounded: drop stale entries if the map grows too large.
+  if (requestLog.size > MAX_TRACKED_IPS) {
+    for (const [key, times] of requestLog) {
+      const recent = times.filter((t) => now - t < HOUR_MS);
+      if (recent.length === 0) requestLog.delete(key);
+      else requestLog.set(key, recent);
+    }
+    if (requestLog.size > MAX_TRACKED_IPS) requestLog.clear();
+  }
+
+  const timestamps = (requestLog.get(ip) ?? []).filter((t) => now - t < HOUR_MS);
+  const lastMinute = timestamps.filter((t) => now - t < MINUTE_MS);
+
+  if (lastMinute.length >= RATE_LIMIT_PER_MINUTE) {
+    const retryAfter = Math.ceil((lastMinute[0] + MINUTE_MS - now) / 1000);
+    requestLog.set(ip, timestamps);
+    return { allowed: false, retryAfterSeconds: Math.max(retryAfter, 1) };
+  }
+
+  if (timestamps.length >= RATE_LIMIT_PER_HOUR) {
+    const retryAfter = Math.ceil((timestamps[0] + HOUR_MS - now) / 1000);
+    requestLog.set(ip, timestamps);
+    return { allowed: false, retryAfterSeconds: Math.max(retryAfter, 1) };
+  }
+
+  timestamps.push(now);
+  requestLog.set(ip, timestamps);
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+// ---------------------------------------------------------------------------
 
 async function getServerEntry(): Promise<ServerEntry> {
   if (!serverEntryPromise) {
@@ -42,33 +140,37 @@ async function getServerEntry(): Promise<ServerEntry> {
   return serverEntryPromise;
 }
 
-function getGeminiApiKey(env: unknown) {
+function getGroqApiKey(env: unknown) {
   // On Vercel, environment variables are in process.env, not the env object.
   // Check process.env first, then fall back to the runtime env object (Cloudflare Workers style).
-  const runtimeEnv = env as RuntimeEnv | undefined;
-  return process.env.GEMINI_API_KEY || runtimeEnv?.GEMINI_API_KEY;
-}
-
-function getGroqApiKey(env: unknown) {
   const runtimeEnv = env as RuntimeEnv | undefined;
   return process.env.GROQ_API_KEY || runtimeEnv?.GROQ_API_KEY;
 }
 
-function getGeminiModel(env: unknown) {
-  const runtimeEnv = env as RuntimeEnv | undefined;
-  return process.env.GEMINI_MODEL || runtimeEnv?.GEMINI_MODEL || "gemini-1.5-flash";
-}
-
-function json(data: unknown, status = 200) {
+function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      ...extraHeaders,
+    },
   });
 }
 
 async function handleAskAyush(request: Request, env: unknown) {
   if (request.method !== "POST") {
     return json({ error: "Method not allowed" }, 405);
+  }
+
+  // Rate limit check
+  const ip = getClientIp(request);
+  const limit = checkRateLimit(ip);
+  if (!limit.allowed) {
+    return json(
+      { error: `Too many requests. ${CONTACT_FALLBACK_MESSAGE}` },
+      429,
+      { "retry-after": String(limit.retryAfterSeconds) },
+    );
   }
 
   let body: { message?: unknown };
@@ -84,47 +186,53 @@ async function handleAskAyush(request: Request, env: unknown) {
 
   const apiKey = getGroqApiKey(env);
   if (!apiKey) {
-    return json({ error: "GEMINI_API_KEY is not configured on the server" }, 500);
+    console.error("GROQ_API_KEY is not configured on the server");
+    return json({ error: CONTACT_FALLBACK_MESSAGE }, 500);
   }
 
   const systemInstruction = `You are Ayush AI, the portfolio assistant for Ayush Tiwari. Answer only about Ayush, his skills, education, projects, contact details, resume, and hiring fit. Use the knowledge base below as your source of truth. If the user asks unrelated questions, politely redirect them to Ayush's profile/work. Be concise, natural, honest, and recruiter-friendly. Do not invent private data, salaries, company claims, or fake metrics.\n\n${AYUSH_KNOWLEDGE_BASE}`;
 
-  const groqResponse = await fetch(
-    "https://api.groq.com/openai/v1/chat/completions",
-    {
+  let groqResponse: Response;
+  try {
+    groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
+        model: "qwen/qwen3.8-27b",
         messages: [
           { role: "system", content: systemInstruction },
           { role: "user", content: message },
         ],
         temperature: 0.35,
-        max_tokens: 280,
+        max_tokens: 400,
       }),
-    },
-  );
+    });
+  } catch (error) {
+    console.error("Groq network error", error);
+    return json({ error: CONTACT_FALLBACK_MESSAGE }, 502);
+  }
 
   if (!groqResponse.ok) {
     const details = await groqResponse.text().catch(() => "");
     console.error("Groq API error", groqResponse.status, details);
-    return json({ error: "Groq request failed. Check GROQ_API_KEY." }, 502);
+    return json({ error: CONTACT_FALLBACK_MESSAGE }, 502);
   }
 
-  const result = (await groqResponse.json()) as {
+  const result = (await groqResponse.json().catch(() => ({}))) as {
     choices?: Array<{ message?: { content?: string } }>;
   };
   const answer = result.choices?.[0]?.message?.content?.trim();
 
-  return json({ answer: answer || "I could not generate a response. Please ask about Ayush's skills, projects, education, or contact details." });
+  return json({
+    answer: answer || `I could not generate a response. ${CONTACT_FALLBACK_MESSAGE}`,
+  });
 }
 
 // h3 swallows in-handler throws into a normal 500 Response with body
-// {"unhandled":true,"message":"HTTPError"} â€” try/catch alone never fires for those.
+// {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
 async function normalizeCatastrophicSsrResponse(response: Response): Promise<Response> {
   if (response.status < 500) return response;
   const contentType = response.headers.get("content-type") ?? "";
@@ -162,5 +270,3 @@ export default {
     }
   },
 };
-
-
