@@ -17,10 +17,13 @@ let serverEntryPromise: Promise<ServerEntry> | undefined;
 const CONTACT_EMAIL = "tiwari.ayush.tech@gmail.com";
 const CONTACT_FALLBACK_MESSAGE = `Please contact Ayush for more details at ${CONTACT_EMAIL}`;
 
+
+const GROQ_MODEL = "qwen/qwen3.8-27b";
+
 const AYUSH_KNOWLEDGE_BASE = `
 BASIC INFO
 Name: Ayush Tiwari
-Location: Jabalpur, Madhya Pradesh, India (open to remote roles)
+Location: Jabalpur, Madhya Pradesh, India (open to remote roles and open to relocation)
 Email: ${CONTACT_EMAIL}
 Phone: +91 8305117567
 GitHub: https://github.com/AyushTIW30
@@ -29,10 +32,10 @@ LeetCode: AyushTIW30
 Portfolio: https://ayush-ai-lab.vercel.app/
 
 POSITIONING
-AI + Backend Developer / Python Developer. Final-year engineering student with hands-on professional experience building AI, RAG and backend systems. Looking for AI Engineer (fresher), Backend Developer, Python Developer, FastAPI Developer, AI Automation Engineer and Data Analyst roles.
+AI + Backend Developer / Python Developer. Final-year engineering student (Batch of 2026) with hands-on professional experience building AI, RAG and backend systems. Looking for AI Engineer (fresher), Backend Developer, Python Developer, FastAPI Developer, AI Automation Engineer and Data Analyst roles.
 
 EDUCATION
-B.Tech in Information Technology, Baderia Global Institute of Engineering and Management (RGPV-affiliated), graduating 2026. CGPA: 8.02.
+B.Tech in Information Technology, Baderia Global Institute of Engineering and Management (RGPV-affiliated), Batch of 2026. CGPA: 8.02.
 
 EXPERIENCE
 Software Engineer at Tunica Tech (Remote), since March 2026. Works on the seekrs.ai product, an AI-powered search platform. Work includes:
@@ -45,6 +48,8 @@ Software Engineer at Tunica Tech (Remote), since March 2026. Works on the seekrs
 - Voice/audio query integration for a chat widget on a FastAPI backend.
 (Client names and internal business details are confidential.)
 
+Earlier: Dec 2024, MERN Stack Teaching Intern at CRISP VITS Satna (15-day teaching internship on MERN fundamentals). 2024-2025: FastAPI/Django backend projects, REST APIs, authentication practice, SQL-backed apps.
+
 CORE SKILLS
 Languages: Python, JavaScript, TypeScript, SQL; Java and C/C++ basics.
 Backend: FastAPI, Django, Node.js, Strapi, NestJS, Fastify, REST API design, JWT/auth, SQLAlchemy, Prisma, BullMQ.
@@ -52,7 +57,7 @@ Frontend: React, Vite, Tailwind CSS, Bootstrap, HTML/CSS.
 AI: RAG pipelines, Haystack, LLM integrations (Gemini, Groq, Claude), LiteLLM, AI agents, prompt engineering, vector databases (ChromaDB).
 Automation: n8n workflows.
 Data/ML: Pandas, NumPy, Scikit-learn, Matplotlib, Seaborn, Plotly, Power BI, Advanced Excel.
-Databases: PostgreSQL (incl. Neon), MySQL, SQLite.
+Databases: PostgreSQL (incl. Neon), MySQL, SQLite, Redis.
 Tools/Deploy: Git, GitHub, Postman, Docker basics, Streamlit, Vercel, Render, Railway.
 
 PROJECTS
@@ -60,11 +65,11 @@ PROJECTS
 2. Multimodal Damage Claim Verification: pipeline using Claude's vision API, tested on 44 cases. Includes prompt injection detection, cross-image identity mismatch flagging and a full evaluation report.
 3. AI Data Analytics App: Streamlit app where users upload CSV data and ask questions in natural language; uses Pandas, Plotly and LLM-assisted analysis. Live: https://ai-data-analytics-app.streamlit.app/
 4. Loan Approval Prediction: ML classification project with Scikit-learn and a Streamlit UI. Live: https://loan-approval-prediction-ml-app.streamlit.app/
-5. AI Personal Portfolio Platform: Django-based portfolio site with an embedded Gemini/LLM-powered assistant (AskAyush). Live: https://ayush-ai-lab.vercel.app/
+5. AI Personal Portfolio Platform: React + TanStack Start (TypeScript) portfolio with an embedded LLM assistant (AskAyush) running on Groq. Live: https://ayush-ai-lab.vercel.app/
 6. Autonomous AI Communication System: AI agents for email, Telegram and web chat using Python, n8n, LLMs and memory.
 
 CERTIFICATIONS
-IBM Prompt Engineering, Microsoft Copilot, SQL Certification.
+IBM Prompt Engineering for Everyone (IBM/Coursera), Microsoft AI-900 Azure AI Fundamentals, Python for Data Science, AI & Development (IBM/Coursera).
 
 STRENGTHS
 Practical project builder, strong Python and backend API foundation, real experience with production RAG and LLM systems, quick learner, comfortable with Git, Postman and deployment workflows.
@@ -147,6 +152,28 @@ function getGroqApiKey(env: unknown) {
   return process.env.GROQ_API_KEY || runtimeEnv?.GROQ_API_KEY;
 }
 
+// Strips reasoning tags and markdown so the chat widget shows clean plain text.
+// If the model was cut off by max_tokens, trims back to the last full sentence.
+function cleanAnswer(text: string, wasCut: boolean) {
+  let out = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/`/g, "")
+    .replace(/^#{1,6}\s*/gm, "")
+    .replace(/^\s*[*-]\s+/gm, "• ")
+    .trim();
+
+  if (wasCut) {
+    const lastStop = Math.max(
+      out.lastIndexOf(". "),
+      out.lastIndexOf(".\n"),
+      out.lastIndexOf("?"),
+    );
+    if (lastStop > 40) out = out.slice(0, lastStop + 1);
+  }
+  return out;
+}
+
 function json(data: unknown, status = 200, extraHeaders: Record<string, string> = {}) {
   return new Response(JSON.stringify(data), {
     status,
@@ -190,7 +217,16 @@ async function handleAskAyush(request: Request, env: unknown) {
     return json({ error: CONTACT_FALLBACK_MESSAGE }, 500);
   }
 
-  const systemInstruction = `You are Ayush AI, the portfolio assistant for Ayush Tiwari. Answer only about Ayush, his skills, education, projects, contact details, resume, and hiring fit. Use the knowledge base below as your source of truth. If the user asks unrelated questions, politely redirect them to Ayush's profile/work. Be concise, natural, honest, and recruiter-friendly. Do not invent private data, salaries, company claims, or fake metrics.\n\n${AYUSH_KNOWLEDGE_BASE}`;
+  const systemInstruction = `You are Ayush AI, the portfolio assistant for Ayush Tiwari.
+Rules:
+- Answer only about Ayush: skills, education, projects, experience, contact, resume, hiring fit.
+- The knowledge base below is your only source of truth. If something is not there, say you don't have that detail and give his email.
+- Keep every answer under 120 words. Plain text only: no markdown, no asterisks, no headings. For lists use lines like "1) ...".
+- Do not compare Ayush with other candidates and never say things like "unlike other freshers". Be factual, not salesy.
+- Never invent metrics, salaries, company details or achievements.
+- If the question is unrelated to Ayush, politely redirect to his work.
+
+${AYUSH_KNOWLEDGE_BASE}`;
 
   let groqResponse: Response;
   try {
@@ -201,13 +237,13 @@ async function handleAskAyush(request: Request, env: unknown) {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: "qwen/qwen3.8-27b",
+        model: GROQ_MODEL,
         messages: [
           { role: "system", content: systemInstruction },
           { role: "user", content: message },
         ],
         temperature: 0.35,
-        max_tokens: 400,
+        max_tokens: 600,
       }),
     });
   } catch (error) {
@@ -222,9 +258,10 @@ async function handleAskAyush(request: Request, env: unknown) {
   }
 
   const result = (await groqResponse.json().catch(() => ({}))) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ message?: { content?: string }; finish_reason?: string }>;
   };
-  const answer = result.choices?.[0]?.message?.content?.trim();
+  const choice = result.choices?.[0];
+  const answer = cleanAnswer(choice?.message?.content ?? "", choice?.finish_reason === "length");
 
   return json({
     answer: answer || `I could not generate a response. ${CONTACT_FALLBACK_MESSAGE}`,
